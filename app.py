@@ -39,6 +39,7 @@ except ImportError:
     _HAS_SCIPY = False
 
 import image_analyzer as img_analyzer
+import auto_cleaner as auto_cln
 
 # ═══════════════════════ 配置 ═══════════════════════
 
@@ -59,6 +60,9 @@ _save_progress = {
     "total": 0,
 }
 _urdf_assets = {}
+
+# 自动清洗全局实例
+_auto_cleaner = None
 
 # 图像分析全局状态
 _img_analyzer = None
@@ -3591,6 +3595,11 @@ def verify_stats_page():
     return render_template("verify_stats.html")
 
 
+@app.route("/auto-clean")
+def auto_clean_page():
+    return render_template("auto_clean.html")
+
+
 @app.route("/docs/<path:doc_name>")
 def serve_doc(doc_name):
     docs_dir = (Path(__file__).parent / "docs").resolve()
@@ -5059,6 +5068,131 @@ def api_image_analysis_frame():
     from io import BytesIO
     return send_file(BytesIO(jpeg_data), mimetype="image/jpeg",
                      download_name=f"ep{ep_idx}_frame{frame_idx}.jpg")
+
+
+# ═══════════════════════ 自动清洗 API ═══════════════════════
+
+@app.route("/api/auto/analyze", methods=["POST"])
+def api_auto_analyze():
+    """运行自动分析, 返回 idle/jitter/failure 检测结果"""
+    global _auto_cleaner
+    if _editor is None:
+        return jsonify({"error": "未加载数据集"}), 400
+
+    data = request.get_json() or {}
+    ep_indices = data.get("episode_indices")  # None = 全部分析
+    if ep_indices is not None:
+        ep_indices = [int(x) for x in ep_indices]
+
+    fps = float(_editor.info.get("fps", 30) or 30)
+    _auto_cleaner = auto_cln.AutoCleaner(_editor, fps=fps)
+
+    try:
+        results = _auto_cleaner.analyze(ep_indices)
+    except Exception as e:
+        log.exception("auto analyze 失败")
+        return jsonify({"error": str(e)}), 500
+
+    return jsonify(results)
+
+
+@app.route("/api/auto/apply", methods=["POST"])
+def api_auto_apply():
+    """批量应用已审核的操作"""
+    global _auto_cleaner
+    if _editor is None:
+        return jsonify({"error": "未加载数据集"}), 400
+    if _auto_cleaner is None:
+        return jsonify({"error": "请先运行分析"}), 400
+
+    data = request.get_json() or {}
+    items = data.get("items", [])
+    if not items:
+        return jsonify({"error": "未指定操作项"}), 400
+
+    # 记录审核决策
+    reviewed = data.get("reviewed", [])  # [{"index": int, "decision": str, "method": str?}]
+    for rev in reviewed:
+        idx = rev.get("index", -1)
+        features = _auto_cleaner._last_results[idx].get("features", {}) \
+            if 0 <= idx < len(_auto_cleaner._last_results) else None
+        _auto_cleaner.mark_reviewed(
+            idx, rev.get("decision", "approved"),
+            features=features, method=rev.get("method"))
+
+    try:
+        result = _auto_cleaner.apply(items)
+    except Exception as e:
+        log.exception("auto apply 失败")
+        return jsonify({"error": str(e)}), 500
+
+    return jsonify(result)
+
+
+@app.route("/api/auto/log", methods=["GET"])
+def api_auto_log():
+    """获取操作日志"""
+    global _auto_cleaner
+    if _auto_cleaner is None:
+        return jsonify({"entries": []})
+
+    fmt = request.args.get("format", "json")
+    entries = _auto_cleaner.logger.to_list()
+
+    if fmt == "csv":
+        import io, csv as csv_mod
+        output = io.StringIO()
+        if entries:
+            writer = csv_mod.DictWriter(output, fieldnames=entries[0].keys())
+            writer.writeheader()
+            writer.writerows(entries)
+        return output.getvalue(), 200, {"Content-Type": "text/csv; charset=utf-8"}
+
+    return jsonify({"entries": entries, "total": len(entries)})
+
+
+@app.route("/api/auto/train", methods=["POST"])
+def api_auto_train():
+    """用积累的审核记录训练分类器"""
+    global _auto_cleaner
+    if _auto_cleaner is None:
+        return jsonify({"error": "请先运行分析并积累审核记录"}), 400
+
+    try:
+        result = _auto_cleaner.train_model()
+    except Exception as e:
+        log.exception("train 失败")
+        return jsonify({"error": str(e)}), 500
+
+    return jsonify(result)
+
+
+@app.route("/api/auto/model_status", methods=["GET"])
+def api_auto_model_status():
+    """查询模型训练状态"""
+    global _auto_cleaner
+    if _auto_cleaner is None:
+        return jsonify({"model_exists": False, "sklearn_available": auto_cln._HAS_SKLEARN})
+
+    status = _auto_cleaner.get_model_status()
+    status["labeled_count"] = _auto_cleaner.review_store.labeled_count()
+    status["total_reviews"] = _auto_cleaner.review_store.count()
+    return jsonify(status)
+
+
+@app.route("/api/auto/review_history", methods=["GET"])
+def api_auto_review_history():
+    """获取历史审核记录"""
+    global _auto_cleaner
+    if _auto_cleaner is None:
+        return jsonify({"records": [], "total": 0})
+
+    records = _auto_cleaner.review_store.records
+    return jsonify({
+        "records": records,
+        "total": len(records),
+        "labeled": _auto_cleaner.review_store.labeled_count(),
+    })
 
 
 # ═══════════════════════ 入口 ═══════════════════════
