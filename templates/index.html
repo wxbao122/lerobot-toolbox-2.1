@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>可视化编辑器 - LeRobot 工具箱</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1"></script>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f0f2f5; color: #333;
+            height: 100vh; display: flex; flex-direction: column; overflow: hidden;
+        }
+        body.ui-locked { cursor: progress; }
+
+        /* ── Header ── */
+        header {
+            background: #1a1a2e; color: #eee;
+            padding: 8px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3); z-index: 10; flex-shrink: 0;
+        }
+        header h1 { font-size: 15px; font-weight: 600; white-space: nowrap; }
+        .hdr-c { display: flex; gap: 6px; align-items: center; flex:1; flex-wrap: wrap; }
+        .hdr-c input {
+            padding: 4px 8px; border: 1px solid #444; border-radius: 4px;
+            background: #16213e; color: #eee; font-size: 12px;
+        }
+        .hdr-c input::placeholder { color: #777; }
+        .hdr-c input.pi { flex:1; min-width: 160px; }
+        .hdr-status {
+            font-size: 11px; color: #9fb3c8; min-width: 180px;
+            max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .hdr-merge-list {
+            display: flex; flex-wrap: wrap; gap: 6px; width: 100%;
+        }
+        .merge-tag {
+            display: inline-flex; align-items: center; gap: 6px;
+            max-width: 320px; padding: 3px 8px; border-radius: 999px;
+            background: rgba(255,255,255,0.08); color: #dbe7f5; font-size: 11px;
+            border: 1px solid rgba(255,255,255,0.14);
+        }
+        .merge-tag span {
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .merge-tag button {
+            padding: 0; min-width: 0; background: none; color: #dbe7f5;
+            font-size: 14px; line-height: 1; border: none;
+        }
+        .merge-tag button:hover { opacity: 0.7; }
+        .sep { width:1px; height:20px; background:#444; }
+
+        /* ── Buttons ── */
+        button {
+            padding: 4px 12px; border: none; border-radius: 4px;
+            cursor: pointer; font-size: 12px; font-weight: 500;
+            transition: opacity 0.15s;
+        }
+        button:hover { opacity: 0.88; }
+        .bp { background:#4a90d9; color:#fff; }
+        .bs { background:#27ae60; color:#fff; }
+        .bd { background:#e74c3c; color:#fff; }
+        .bg { background:#7f8c8d; color:#fff; }
+
+        /* ── Summary bar ── */
+        #sbar {
+            background: #fff; padding: 5px 16px; border-bottom: 1px solid #ddd;
+            display: flex; gap: 14px; align-items: center; font-size: 12px; flex-shrink: 0;
+        }
+        #sbar span { display: inline-flex; align-items: center; gap: 3px; }
+        .bw { background:#f39c12; color:#fff; padding:1px 7px; border-radius:10px; font-size:10px; }
+        .bm { background:#2563eb; color:#fff; padding:1px 7px; border-radius:10px; font-size:10px; }
+        .be { background:#e74c3c; color:#fff; padding:1px 7px; border-radius:10px; font-size:10px; cursor:pointer; }
+        .be:hover { opacity:0.85; }
+        .bo { background:#27ae60; color:#fff; padding:1px 7px; border-radius:10px; font-size:10px; cursor:pointer; }
+        .bo:hover { opacity:0.85; }
+        .integ-tbl { width:100%; border-collapse:collapse; font-size:11px; }
+        .integ-tbl th, .integ-tbl td { padding:5px 7px; border-bottom:1px solid #eee; text-align:left; vertical-align:top; }
+        .integ-tbl th { background:#f6f6f6; font-weight:600; color:#555; font-size:10px; text-transform:uppercase; letter-spacing:0.3px; }
+        .integ-tbl tr.integ-error td { background:#fef5f5; }
+        .integ-tbl tr.integ-warning td { background:#fff8e7; }
+        .integ-issue { display:block; font-size:10.5px; color:#c0392b; margin-top:2px; }
+        .integ-issue.warn { color:#b7750a; }
+        .integ-num { font-variant-numeric: tabular-nums; }
+        .integ-hint { font-size:11px; color:#666; margin-bottom:10px; line-height:1.5; }
+
+        /* ── Main ── */
+        main { display: flex; flex: 1; overflow: hidden; }
+
+        /* ── Sidebar ── */
+        #sidebar {
+            width: 200px; min-width: 200px; background: #fff;
+            border-right: 1px solid #ddd; display: flex; flex-direction: column; flex-shrink: 0;
+        }
+        .sb-h { padding: 8px 10px; border-bottom: 1px solid #eee; }
+        .sb-h h2 { font-size: 13px; margin-bottom: 4px; }
+        .sb-a { display: flex; gap: 5px; align-items: center; }
+        .sb-a label { font-size: 11px; display: flex; align-items: center; gap: 2px; cursor: pointer; }
+        #ep-list { flex: 1; overflow-y: auto; }
+        .epi {
+            display: flex; align-items: center; gap: 6px;
+            padding: 5px 10px; cursor: pointer;
+            border-bottom: 1px solid #f5f5f5; font-size: 12px;
+        }
+        .epi:hover { background: #e8f4fd; }
+        .epi.act { background: #d4edff; border-left: 3px solid #4a90d9; padding-left: 7px; }
+        .epi small { color: #999; }
+        .eck { cursor: pointer; accent-color: #4a90d9; }
+        .mt { padding: 16px; text-align: center; color: #aaa; font-size: 12px; }
+
+        /* ── Content ── */
+        #content { flex:1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; }
+        #no-sel { display: flex; align-items: center; justify-content: center; flex:1; color: #aaa; font-size: 14px; }
+        #ep-det { display: none; flex: 1; flex-direction: column; }
+        #ep-det.show { display: flex; }
+        #ep-t { font-size: 14px; font-weight: 600; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 2px solid #4a90d9; flex-shrink: 0; }
+
+        /* ── Card ── */
+        .c { background: #fff; border-radius: 6px; padding: 8px 10px; box-shadow: 0 1px 2px rgba(0,0,0,0.06); }
+        .c h3 { font-size: 12px; margin-bottom: 6px; color: #555; }
+
+        /* ── Top row: Videos + Chart ── */
+        .top-r { display: flex; gap: 8px; flex: 1; min-height: 0; }
+        .col-l { width: 500px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
+        .col-r { flex:1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+        .col-r > .c:first-child { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+        /* ── Videos ── */
+        #vw { display: flex; gap: 6px; flex-wrap: wrap; }
+        .vi { background: #111; border-radius: 4px; overflow: hidden; }
+        .vi h4 { color: #ccc; padding: 2px 6px; font-size: 10px; background: #222; }
+        .vi video { display: block; }
+
+        .vc {
+            display: flex; gap: 4px; align-items: center;
+            margin-bottom: 6px; padding: 5px 8px;
+            background: #1a1a2e; border-radius: 5px;
+        }
+        .vc button {
+            padding: 2px 8px; font-size: 14px; line-height: 1;
+            background: #2d3748; color: #fff; border: none;
+            border-radius: 3px; cursor: pointer; min-width: 30px;
+        }
+        .vc button:hover { background: #4a5568; }
+        #vs { flex:1; height:5px; cursor:pointer; accent-color:#4a90d9; }
+        #vfl { color:#ccc; font-size:11px; min-width:80px; text-align:center; font-variant-numeric:tabular-nums; }
+        .vsh { font-size:9px; color:#888; text-align:center; margin-top:2px; }
+
+        /* ── URDF Viewer ── */
+        #urdf-panel { display:none; }
+        #urdf-panel.show { display:block; }
+        .urdf-head {
+            display:flex; align-items:center; gap:8px;
+            margin-bottom:6px; flex-wrap:wrap;
+        }
+        .urdf-head h3 { margin-bottom:0; }
+        .urdf-meta { font-size:11px; color:#667; }
+        .urdf-actions { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+        .urdf-actions select {
+            padding: 3px 8px; border: 1px solid #d0d7de; border-radius: 4px;
+            background: #fff; color: #334; font-size: 11px;
+        }
+        #urdf-viewer {
+            width: 100%; height: 300px; border-radius: 6px; overflow: hidden;
+            background:
+                radial-gradient(circle at top, rgba(255,255,255,0.9), rgba(228,236,245,0.95)),
+                linear-gradient(180deg, #edf3f8 0%, #dce7f1 100%);
+            border: 1px solid #d9e2ea;
+        }
+        .urdf-empty {
+            height: 300px; display:flex; align-items:center; justify-content:center;
+            text-align:center; color:#7b8794; font-size:12px; padding:0 24px;
+            border: 1px dashed #c9d4df; border-radius: 6px;
+            background: linear-gradient(180deg, rgba(255,255,255,0.75), rgba(244,248,251,0.95));
+        }
+
+        /* ── Frame data ── */
+        #fdc { position: relative; }
+        #fdc h3 small { font-weight:400; color:#4a90d9; margin-left:6px; }
+        #fdg {
+            display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+            max-height: 200px; overflow-y: auto;
+        }
+        .fgt { font-weight:600; font-size:10px; color:#555; margin-bottom:1px; border-bottom:1px solid #eee; padding-bottom:1px; }
+        .ft { width:100%; border-collapse:collapse; font-size:10px; }
+        .ft th { text-align:left; font-weight:500; color:#888; padding:1px 3px; font-size:9px; }
+        .ft th:not(:first-child) { text-align:right; }
+        .ft td { padding:0 3px; border-bottom:1px solid #f8f8f8; font-family:"SF Mono","Consolas",monospace; font-size:10px; }
+        .ft td:not(:first-child) { text-align:right; }
+        .fjn { font-family:inherit!important; font-weight:500; }
+
+        /* ── Chart section ── */
+        .ch-hdr { display:flex; align-items:center; gap:8px; margin-bottom:4px; flex-wrap:wrap; }
+        .ch-hdr h3 { margin-bottom:0; }
+        .mode-g { display:flex; }
+        .mode-b {
+            padding:2px 8px; font-size:10px; border:1px solid #ccc;
+            background:#f5f5f5; cursor:pointer; color:#555;
+        }
+        .mode-b:first-child { border-radius:3px 0 0 3px; }
+        .mode-b:last-child { border-radius:0 3px 3px 0; }
+        .mode-b:not(:first-child) { border-left:0; }
+        .mode-b.on { background:#4a90d9; color:#fff; border-color:#4a90d9; }
+        .ch-reset {
+            margin-left:auto; font-size:10px; padding:2px 8px;
+            background:rgba(0,0,0,0.04); border:1px solid #ddd; border-radius:3px; cursor:pointer;
+        }
+        .ch-hint { font-size:10px; color:#aaa; text-align:center; margin-bottom:3px; }
+        .ch-area { flex:1; position:relative; min-height:0; }
+
+        /* ── Bottom controls row (inside right column) ── */
+        .ctrl-row { display:flex; gap:6px; flex:1; min-height:0; }
+        .ctrl-row > .c { flex:1; min-width:0; }
+
+        /* Joint selector */
+        #jb { display:flex; gap:6px; flex-wrap:wrap; }
+        .jg {
+            display:flex; flex-direction:column; gap:0;
+            background:#f8f9fa; padding:4px 6px; border-radius:4px; min-width:140px;
+        }
+        .jgl { font-weight:600; font-size:10px; margin-bottom:1px; color:#333; display:flex; align-items:center; gap:3px; cursor:pointer; }
+        .jl { font-size:10px; display:flex; align-items:center; gap:3px; cursor:pointer; padding:0; }
+        .jl:hover { background:#e8f4fd; border-radius:2px; }
+
+        /* Segment controls */
+        .fc { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:4px; }
+        .fc input[type="number"] { width:65px; padding:3px 6px; border:1px solid #ddd; border-radius:3px; font-size:12px; }
+        .fi { display:flex; gap:12px; font-size:12px; margin-bottom:4px; }
+        .fi b { color:#4a90d9; }
+        #sr { display:flex; gap:4px; flex-wrap:wrap; min-height:22px; align-items:center; }
+        .rt {
+            display:inline-flex; align-items:center; gap:3px;
+            background:#ffeaa7; padding:1px 6px; border-radius:10px; font-size:11px;
+        }
+        .rt button { background:none; border:none; color:#c0392b; cursor:pointer; font-size:13px; padding:0 1px; font-weight:bold; }
+        .ht { color:#aaa; font-size:11px; }
+
+        /* ── Analysis Modal ── */
+        .modal-overlay {
+            position:fixed; inset:0; z-index:10000;
+            background:rgba(0,0,0,0.5); display:flex;
+            align-items:center; justify-content:center;
+            animation: modalFadeIn .15s;
+        }
+        @keyframes modalFadeIn { from{opacity:0} to{opacity:1} }
+        .modal-card {
+            background:#fff; border-radius:10px; width:560px; max-width:92vw;
+            max-height:80vh; display:flex; flex-direction:column;
+            box-shadow:0 8px 32px rgba(0,0,0,0.3);
+        }
+        .modal-hdr {
+            display:flex; align-items:center; justify-content:space-between;
+            padding:14px 18px; border-bottom:1px solid #eee;
+        }
+        .modal-hdr h3 { font-size:15px; color:#e74c3c; margin:0; }
+        .modal-close {
+            background:none; border:none; font-size:22px; cursor:pointer;
+            color:#999; padding:0 4px; line-height:1;
+        }
+        .modal-close:hover { color:#333; }
+        .modal-body { padding:14px 18px; overflow-y:auto; flex:1; }
+        .modal-footer {
+            padding:12px 18px; border-top:1px solid #eee;
+            display:flex; gap:8px; justify-content:flex-end;
+        }
+        .aj-section, .arec-section { margin-bottom:14px; }
+        .aj-section h4, .arec-section h4 {
+            font-size:12px; color:#666; margin-bottom:8px;
+            text-transform:uppercase; letter-spacing:0.5px;
+        }
+        .aj-item {
+            background:#fef5f5; border-left:3px solid #e74c3c;
+            padding:6px 10px; margin-bottom:6px;
+            border-radius:0 4px 4px 0; font-size:12px;
+        }
+        .aj-range { font-weight:600; }
+        .aj-info { color:#888; margin-left:8px; }
+        .aj-joints { display:block; color:#c0392b; font-size:11px; margin-top:2px; }
+        .arec {
+            background:#f8f9fa; border-radius:6px;
+            padding:10px 14px; margin-bottom:8px;
+        }
+        .arec-title { font-weight:600; font-size:13px; margin-bottom:4px; }
+        .arec p { font-size:11px; color:#666; margin-bottom:6px; }
+        .arec-frames { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:8px; }
+        .af-tag {
+            padding:2px 8px; border-radius:10px;
+            font-size:11px; font-weight:500;
+        }
+        .af-bridge { background:#d5f5e3; color:#1e8449; }
+        .af-filter { background:#d6eaf8; color:#2471a3; }
+        .arec-tag-pri {
+            background:#27ae60; color:#fff; padding:1px 6px;
+            border-radius:8px; font-size:10px; font-weight:400; margin-left:6px;
+        }
+        .arec-warn { background:#fef9e7; border:1px solid #f9e79f; }
+
+        /* ── Method cards in analysis modal ── */
+        .method-group-label {
+            font-size: 11px; color: #999; text-transform: uppercase;
+            letter-spacing: 0.5px; margin: 12px 0 6px; padding-left: 2px;
+        }
+        .mcard {
+            display: flex; align-items: center; gap: 10px;
+            padding: 10px 14px; border: 1.5px solid #e0e0e0;
+            border-radius: 8px; margin-bottom: 6px; cursor: pointer;
+            transition: border-color 0.15s, background 0.15s;
+        }
+        .mcard:hover { border-color: #bbb; background: #fafafa; }
+        .mcard.selected { border-color: #3498db; background: #ebf5fb; }
+        .mcard-badge {
+            padding: 2px 10px; border-radius: 10px;
+            font-size: 10px; font-weight: 600; color: #fff;
+            flex-shrink: 0; min-width: 36px; text-align: center;
+        }
+        .mcard-badge.keep { background: #27ae60; }
+        .mcard-badge.synth { background: #2980b9; }
+        .mcard-body { flex: 1; min-width: 0; }
+        .mcard-title { font-weight: 600; font-size: 13px; margin-bottom: 2px; }
+        .mcard-desc { font-size: 11px; color: #888; }
+        .mcard-info {
+            font-size: 10px; color: #999; margin-top: 2px;
+            display: inline-block;
+        }
+        .mcard.selected .mcard-info { color: #2980b9; }
+
+        /* ── Joint Mapping Modal ── */
+        .jm-card { width: 720px; max-width: 95vw; }
+        .jm-summary {
+            padding: 8px 18px; background: #f0f7ff; font-size: 12px; color: #456;
+            border-bottom: 1px solid #e4ecf4; line-height: 1.6;
+        }
+        .jm-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        .jm-table thead th {
+            position: sticky; top: 0; background: #f8f9fa; z-index: 1;
+            padding: 6px 8px; text-align: left; font-size: 11px; color: #666;
+            border-bottom: 2px solid #e0e0e0;
+        }
+        .jm-group td {
+            padding: 6px 8px; font-weight: 600; font-size: 11px;
+            color: #4a90d9; background: #f5f8fc; border-top: 1px solid #e8edf2;
+        }
+        .jm-table tbody tr:not(.jm-group) td { padding: 4px 8px; border-bottom: 1px solid #f0f0f0; }
+        .jm-table tbody tr:not(.jm-group):hover { background: #f8fbff; }
+        .jm-ds {
+            font-family: "SF Mono", Consolas, monospace; font-size: 11px;
+            white-space: nowrap; color: #333;
+        }
+        .jm-select {
+            width: 100%; padding: 3px 6px; border: 1px solid #d0d7de;
+            border-radius: 4px; font-size: 11px; background: #fff;
+            font-family: "SF Mono", Consolas, monospace;
+        }
+        .jm-select:focus { border-color: #4a90d9; outline: none; box-shadow: 0 0 0 2px rgba(74,144,217,0.15); }
+        .jm-badge {
+            display: inline-block; padding: 1px 6px; border-radius: 8px;
+            font-size: 10px; font-weight: 500; white-space: nowrap;
+        }
+        .jm-exact { background: #d5f5e3; color: #1e8449; }
+        .jm-heuristic { background: #fef9e7; color: #b7950b; }
+        .jm-low { background: #fdebd0; color: #ca6f1e; }
+        .jm-none { background: #f0f0f0; color: #999; }
+        .jm-manual { background: #d6eaf8; color: #2471a3; }
+
+        /* ── Loading Overlay ── */
+        .loading-overlay {
+            position: fixed; inset: 0; z-index: 20000;
+            display: none; align-items: center; justify-content: center;
+            background: rgba(15, 23, 42, 0.42);
+            backdrop-filter: blur(2px);
+        }
+        .loading-overlay.show { display: flex; }
+        .loading-card {
+            width: min(420px, 92vw);
+            background: rgba(255,255,255,0.96);
+            border-radius: 14px;
+            box-shadow: 0 18px 50px rgba(0,0,0,0.24);
+            padding: 22px 24px;
+            display: flex;
+            align-items: flex-start;
+            gap: 16px;
+        }
+        .loading-spinner {
+            width: 26px; height: 26px;
+            border: 3px solid rgba(39, 174, 96, 0.18);
+            border-top-color: #27ae60;
+            border-radius: 50%;
+            animation: spin .85s linear infinite;
+            flex-shrink: 0;
+            margin-top: 2px;
+        }
+        .loading-text h3 {
+            margin: 0 0 6px;
+            font-size: 16px;
+            color: #17324d;
+        }
+        .loading-text p {
+            margin: 0;
+            font-size: 12px;
+            color: #5f6c7b;
+            line-height: 1.5;
+        }
+        .loading-meta {
+            margin-top: 8px;
+            font-size: 11px;
+            color: #1e8449;
+            font-weight: 600;
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        /* ── Toast ── */
+        #tb { position:fixed; top:48px; right:12px; z-index:9999; display:flex; flex-direction:column; gap:4px; pointer-events:none; }
+        .tt { padding:7px 14px; border-radius:5px; font-size:12px; color:#fff; box-shadow:0 2px 6px rgba(0,0,0,0.2); animation:fs .2s; pointer-events:auto; }
+        .ti { background:#3498db; } .ts { background:#27ae60; } .te { background:#e74c3c; }
+        @keyframes fs { from{opacity:0;transform:translateY(-6px)} to{opacity:1} }
+
+        /* ── Directory Browser Modal ── */
+        .dir-browser-path {
+            display:flex; align-items:center; gap:6px; padding:8px 0;
+        }
+        .dir-browser-path input {
+            flex:1; padding:5px 8px; border:1px solid #ddd; border-radius:4px;
+            font-size:12px; font-family:monospace;
+        }
+        .dir-browser-path button {
+            padding:4px 10px; border:1px solid #ddd; border-radius:4px;
+            background:#f8f9fa; cursor:pointer; font-size:12px; white-space:nowrap;
+        }
+        .dir-browser-path button:hover { background:#e9ecef; }
+        .dir-list {
+            border:1px solid #eee; border-radius:6px; max-height:400px;
+            overflow-y:auto; background:#fafafa;
+        }
+        .dir-item {
+            display:flex; align-items:center; gap:8px;
+            padding:8px 12px; cursor:pointer; font-size:13px;
+            border-bottom:1px solid #f0f0f0; transition:background .1s;
+        }
+        .dir-item:last-child { border-bottom:none; }
+        .dir-item:hover { background:#e8f4fd; }
+        .dir-item-icon { font-size:16px; flex-shrink:0; }
+        .dir-item-name { flex:1; word-break:break-all; }
+        .dir-empty {
+            padding:24px; text-align:center; color:#999; font-size:13px;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <a href="/" style="color:#aab;text-decoration:none;font-size:13px;display:flex;align-items:center;gap:4px;margin-right:4px;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        工具箱
+    </a>
+    <h1>LeRobot 数据集编辑器</h1>
+    <div class="hdr-c">
+        <input id="ds-path" class="pi" placeholder="数据集路径 (如 /data/lerobot/my_dataset)">
+        <button class="bp" id="btn-browse-ds" title="浏览目录">&#128193;</button>
+        <button class="bp" id="btn-load">加载</button>
+        <div class="sep"></div>
+        <input id="merge-path" class="pi" placeholder="追加拼接的数据集路径...">
+        <button class="bp" id="btn-browse-merge" title="浏览目录">&#128193;</button>
+        <button class="bp" id="btn-merge-add">追加拼接</button>
+        <div class="sep"></div>
+        <input id="save-path" class="pi" placeholder="另存路径...">
+        <button class="bp" id="btn-browse-save" title="浏览目录">&#128193;</button>
+        <button class="bs" id="btn-save">另存为</button>
+        <div class="sep"></div>
+        <button class="bp" id="btn-urdf-file">上传 URDF</button>
+        <button class="bg" id="btn-urdf-dir">上传 URDF+MESH 目录</button>
+        <span class="hdr-status" id="urdf-upload-status">未加载 URDF</span>
+        <div id="merge-list" class="hdr-merge-list"></div>
+    </div>
+</header>
+
+<div id="sbar">
+    <div id="si"><span style="color:#aaa;">请先加载数据集</span></div>
+</div>
+
+<main>
+    <aside id="sidebar">
+        <div class="sb-h">
+            <h2>Episode 列表</h2>
+            <div class="sb-a">
+                <label><input type="checkbox" id="sel-all"> 全选</label>
+                <button class="bd" id="btn-del-ep" style="margin-left:auto;font-size:10px;padding:2px 6px;">删除选中</button>
+            </div>
+        </div>
+        <div id="ep-list"><div class="mt">请先加载数据集</div></div>
+    </aside>
+
+    <section id="content">
+        <div id="no-sel">请先加载数据集，然后点击 Episode 查看</div>
+
+        <div id="ep-det">
+            <div id="ep-t"></div>
+
+            <!-- ═══ Top row: Video (left) + Chart (right) ═══ -->
+            <div class="top-r">
+                <!-- Left column: Videos + Frame data -->
+                <div class="col-l">
+                    <div class="c">
+                        <div class="vc">
+                            <button onclick="videoStep(-Infinity)" title="Home">⏮</button>
+                            <button onclick="videoStep(-10)" title="Shift+←">⏪</button>
+                            <button onclick="videoStep(-1)" title="←">◀</button>
+                            <button id="btn-vp" onclick="videoToggle()" title="Space">▶</button>
+                            <button onclick="videoStep(1)" title="→">▶</button>
+                            <button onclick="videoStep(10)" title="Shift+→">⏩</button>
+                            <button onclick="videoStep(Infinity)" title="End">⏭</button>
+                            <span id="vfl">0 / 0</span>
+                            <input id="vs" type="range" min="0" max="0" value="0" oninput="onSliderInput(this.value)">
+                        </div>
+                        <div id="vw"></div>
+                        <p class="vsh">Space 播放 | ←→ 逐帧 | Shift+←→ 跳10帧</p>
+                    </div>
+                    <div class="c" id="urdf-panel">
+                        <div class="urdf-head">
+                            <h3>URDF 3D 预览</h3>
+                            <span id="urdf-info" class="urdf-meta">未加载模型</span>
+                            <div class="urdf-actions">
+                                <select id="urdf-source">
+                                    <option value="state">使用 State</option>
+                                    <option value="action">使用 Action</option>
+                                </select>
+                                <select id="urdf-deg-mode" title="关节角度单位">
+                                    <option value="auto">单位: 自动检测</option>
+                                    <option value="degree">角度制 (°→rad)</option>
+                                    <option value="radian">弧度制 (原始)</option>
+                                </select>
+                                <button class="bp" id="btn-urdf-mapping">编辑映射</button>
+                                <button class="bg" id="btn-urdf-reset">重置视角</button>
+                            </div>
+                        </div>
+                        <div id="urdf-viewer-empty" class="urdf-empty">上传 URDF 后，这里会显示 3D 机器人预览，并跟随当前播放进度实时联动。</div>
+                        <div id="urdf-viewer"></div>
+                    </div>
+                    <!-- Frame data -->
+                    <div class="c" id="fdc">
+                        <h3>当前帧数据 <small id="cfl">帧 0</small></h3>
+                        <div id="fdg"><div class="mt">点击图表或拖动进度条查看</div></div>
+                    </div>
+                </div>
+
+                <!-- Right column: Chart (top) + Controls (bottom) -->
+                <div class="col-r">
+                    <!-- Chart (flex:1, takes ~half height) -->
+                    <div class="c">
+                        <div class="ch-hdr">
+                            <h3>数据图表</h3>
+                            <div class="mode-g">
+                                <button class="mode-b on" data-mode="both" onclick="setChartMode('both')">State+Action</button>
+                                <button class="mode-b" data-mode="state" onclick="setChartMode('state')">仅 State</button>
+                                <button class="mode-b" data-mode="action" onclick="setChartMode('action')">仅 Action</button>
+                            </div>
+                            <button class="ch-reset" onclick="resetZoom()">重置缩放</button>
+                        </div>
+                        <p class="ch-hint">滚轮缩放 | 拖拽平移 | 点击=跳帧+选段 | 实线=State 虚线=Action</p>
+                        <div class="ch-area">
+                            <canvas id="main-chart"></canvas>
+                        </div>
+                    </div>
+                    <!-- Joint selector + Segment controls (below chart) -->
+                    <div class="ctrl-row">
+                        <div class="c">
+                            <h3>关节选择</h3>
+                            <div id="jb"></div>
+                        </div>
+                        <div class="c">
+                            <h3>片段删除</h3>
+                            <div class="fi">
+                                <span>总帧数: <b id="fr-total">0</b></span>
+                                <span>已选中: <b id="fr-sel-cnt">0</b> 帧</span>
+                            </div>
+                            <div class="fc">
+                                <input id="fr-from" type="number" min="0" placeholder="起始帧">
+                                <span style="color:#999;">—</span>
+                                <input id="fr-to" type="number" min="0" placeholder="结束帧">
+                                <button class="bp" id="btn-add-rng">添加</button>
+                                <button class="bg" id="btn-clr-fr">清空</button>
+                                <button class="bd" id="btn-del-fr">删除选中</button>
+                            </div>
+                            <div id="sr"><span class="ht">在图表上点两次选择片段，或手动输入范围</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<div id="loading-overlay" class="loading-overlay" aria-hidden="true">
+    <div class="loading-card" role="status" aria-live="polite" aria-busy="true">
+        <div class="loading-spinner"></div>
+        <div class="loading-text">
+            <h3 id="loading-title">正在保存数据集</h3>
+            <p id="loading-detail">正在写入 Parquet、导出视频并重算统计信息，请稍候...</p>
+            <div id="loading-meta" class="loading-meta"></div>
+        </div>
+    </div>
+</div>
+
+<div id="tb"></div>
+<input id="urdf-file-input" type="file" accept=".urdf,.xml,.stl,.dae,.obj,.mtl,.png,.jpg,.jpeg" multiple hidden>
+<input id="urdf-dir-input" type="file" webkitdirectory directory multiple hidden>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
